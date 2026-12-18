@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>ROTOR — Line telemetry</title
+  ><style>
+    :root {
+      --bg: #191919;
+      --ink: #ffeedd;
+      --a: #ff9941;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      padding: 4vw;
+      max-width: 1180px;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        16px/1.5 Arial,
+        sans-serif;
+    }
+    header,
+    nav,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      padding: 14px 0;
+      border-block: 1px solid;
+    }
+    header strong {
+      font-size: 24px;
+      letter-spacing: -1px;
+    }
+    a {
+      color: inherit;
+    }
+    h1 {
+      font-size: clamp(36px, 6vw, 78px);
+      letter-spacing: -0.055em;
+      line-height: 1.04;
+      margin: 32px 0 12px;
+    }
+    nav {
+      margin-bottom: 24px;
+    }
+    small,
+    th,
+    label {
+      font: bold 12px/1.6 monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    button,
+    select {
+      padding: 11px 15px;
+      border-radius: 22px;
+      border: 1px solid;
+      background: var(--bg);
+      color: inherit;
+      font: bold 14px Arial;
+      cursor: pointer;
+    }
+    button:hover {
+      background: var(--ink);
+      color: var(--bg);
+    }
+    b {
+      font-size: clamp(22px, 3.3vw, 44px);
+      letter-spacing: -0.05em;
+      display: block;
+    }
+    i {
+      display: block;
+      background: var(--a);
+      height: 11px;
+    }
+    section {
+      margin: 22px 0;
+    }
+    .tile {
+      border: 1px solid;
+      padding: 16px;
+      flex: 1;
+      min-width: 152px;
+    }
+    table {
+      width: 100%;
+      white-space: nowrap;
+      border-collapse: collapse;
+      text-align: right;
+    }
+    td,
+    th {
+      border-bottom: 1px solid #8885;
+      padding: 10px;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    details {
+      margin: 24px 0;
+      overflow: auto;
+    }
+    summary {
+      cursor: pointer;
+      padding: 12px 0;
+    }
+    svg {
+      width: 100%;
+      display: block;
+      margin: 20px 0;
+    }
+    footer {
+      font-size: 13px;
+      opacity: 0.85;
+      margin-top: 36px;
+    }
+    input {
+      accent-color: var(--a);
+      width: min(380px, 90%);
+    }
+    .grid {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    }
+    p {
+      margin: 8px 0 22px;
+    }
+    .line {
+      border-top: 1px solid #8885;
+      padding: 12px 0;
+    }
+    body {
+      font-family: monospace;
+    }
+    header {
+      border-bottom: 6px dashed var(--a);
+    }
+    h1 {
+      font-family: Impact, Arial;
+      text-transform: uppercase;
+    }
+  </style>
+  <header>
+    <strong>ROTOR</strong
+    ><a href="https://github.com/tvarun674-arch/rotor-plant-telemetry"
+      >Source code ↗</a
+    >
+  </header>
+  <h1>Line telemetry</h1>
+  <p>Simulated factory · 10 million ticks · 24 shifts per line</p>
+  <nav>
+    <label
+      >machine
+      <select id="choice"></select></label
+    ><label
+      >Shift
+      <input type="range" min="1" max="24" value="8" id="metric" /><output
+        id="val"
+      ></output></label
+    ><button id="download">Export CSV ↓</button>
+  </nav>
+  <article id="view" aria-live="polite">Loading report…</article>
+  <details id="detail">
+    <summary>Inspect records</summary>
+    <div id="records"></div>
+  </details>
+  <footer>
+    Varun Tiwari &nbsp; / &nbsp; Data engineering
+    <a href="/api/report">Report API ↗</a>
+  </footer>
+  <script>
+    const field = "machine",
+      initial = "3";
+
+    const fmt = (x) => x.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    const row = (...cells) =>
+      '<div class="row">' +
+      cells.map((x) => "<span>" + x + "</span>").join("") +
+      "</div>";
+    const stat = (k, v) =>
+      "<div><small>" + k + "</small><b>" + v + "</b></div>";
+    const stats = (obj) =>
+      row(...Object.entries(obj).map(([k, v]) => stat(k, v)));
+    const bar = (f) =>
+      '<div style="background:#9993"><i style="width:' +
+      Math.min(100, f * 100) +
+      '%"></i></div>';
+    const table = (r) =>
+      '<div style="overflow:auto"><table><tr>' +
+      Object.keys(r[0])
+        .map((x) => "<th>" + x + "</th>")
+        .join("") +
+      "</tr>" +
+      r
+        .map(
+          (x) =>
+            "<tr>" +
+            Object.values(x)
+              .map((v) => "<td>" + fmt(v) + "</td>")
+              .join("") +
+            "</tr>",
+        )
+        .join("") +
+      "</table></div>";
+    let all = [];
+    function draw() {
+      let r = all.filter((x) => x[field] == choice.value);
+      let sum = (k) => r.reduce((s, x) => s + x[k], 0);
+      if (document.querySelector("output")) val.value = metric.value;
+      let x = r[metric.value - 1];
+      view.innerHTML =
+        '<div class="row"><div style="border:10px solid var(--a);padding:30px;border-radius:50%;text-align:center"><small>OEE</small><b>' +
+        x.oee.toFixed(1) +
+        "%</b></div>" +
+        stat("Heat · mean", x.heat.toFixed(1) + "°C") +
+        stat("Alarms", fmt(x.alarm)) +
+        stat("Good units", fmt(x.good)) +
+        '</div><section>ALARM COUNT / SHIFT</section><div class="grid" style="grid-template-columns:repeat(6,1fr)">' +
+        r
+          .map(
+            (y) =>
+              '<button style="padding:10px 2px;background:rgba(255,150,44,' +
+              (y.alarm / Math.max(...r.map((a) => a.alarm))) * 0.45 +
+              ");outline:" +
+              (x == y ? "2px solid orange" : "none") +
+              '" onclick="metric.value=' +
+              (y.shift + 1) +
+              ';draw()">' +
+              (y.shift + 1) +
+              "</button>",
+          )
+          .join("") +
+        "</div><p>Choose a shift. Brighter cells indicate more alarms. OEE assumes constant running speed.</p>";
+      records.innerHTML = table(r);
+      download.onclick = () => {
+        let link = document.createElement("a");
+        link.download = "report.csv";
+        link.href = URL.createObjectURL(
+          new Blob(
+            [
+              [Object.keys(r[0]), ...r.map(Object.values)].join(
+                String.fromCharCode(10),
+              ),
+            ],
+            { type: "text/csv" },
+          ),
+        );
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 500);
+      };
+    }
+    fetch("/api/report")
+      .then((x) => x.json())
+      .catch(() => fetch("report.json").then((x) => x.json()))
+      .then((data) => {
+        all = data;
+        for (let v of new Set(all.map((x) => x[field])))
+          choice.add(new Option(v, v));
+        choice.value = initial;
+        choice.onchange = metric.oninput = draw;
+        draw();
+      })
+      .catch(() => (view.textContent = "Report unavailable. Reload to retry."));
+  </script>
+</html>
